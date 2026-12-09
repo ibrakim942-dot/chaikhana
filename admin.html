@@ -117,6 +117,8 @@ a{color:var(--ac)}
 .badge svg{width:12px;height:12px}
 .view{display:none}.view.on{display:block}
 .gap{margin-top:14px}
+.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:14px}
+.mini div{background:var(--card);padding:10px 12px}.mini span{display:block;font-size:12px;color:var(--mut)}.mini b{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 @media(max-width:899px){.duo{grid-template-columns:minmax(0,1fr)}}
 </style>
@@ -151,6 +153,11 @@ a{color:var(--ac)}
   <div class="duo gap">
     <div class="card"><h3>Топ-10 школ</h3><div class="sub">Заработано всего, сум</div><div id="chs"></div></div>
     <div class="card"><h3>Игроки по заработку</h3><div class="sub">Сколько игроков в каждой группе</div><div id="chb"></div></div>
+  </div>
+  <div class="duo gap">
+    <div class="card"><h3>Реклама</h3><div class="sub">Кнопка «Смотреть рекламу» → автотапер. Пока это заглушка: показывает интерес, денег не приносит.</div>
+      <div class="mini" id="adk"></div><div id="adb"></div></div>
+    <div class="card"><h3>Обучение</h3><div class="sub">Сколько новых игроков дошли до каждого шага</div><div id="onb"></div></div>
   </div>
   <div class="card gap"><h3>Когда игроки были в игре</h3><div class="sub">По последней записи очков</div><div id="cha"></div></div>
 </section>
@@ -253,7 +260,7 @@ const app=fb.initializeApp({apiKey:"AIzaSyBszU_2UCYfx5IPo4VKH1T4Mim-70ndVuE",aut
 const auth=fb.getAuth(app),db=fb.getFirestore(app);
 const prov=new fb.GoogleAuthProvider();prov.setCustomParameters({prompt:'select_account'});
 
-let P=[],SC=[],G=[],busy=false,RANGE=30,SERIES=[];const DAYC={};
+let P=[],SC=[],G=[],ST=[],busy=false,RANGE=30,SERIES=[];const DAYC={};
 
 $('gin').onclick=async()=>{$('lmsg').textContent='';
  try{await fb.signInWithPopup(auth,prov)}
@@ -280,9 +287,10 @@ fb.onAuthStateChanged(auth,u=>{
 async function load(){
  if(busy)return;busy=true;$('upd').textContent='Загружаю…';
  try{
-  const [ps,ss,gs]=await Promise.all([fb.getDocs(fb.collection(db,'players')),fb.getDocs(fb.collection(db,'schools')),fb.getDocs(fb.collection(db,'goals'))]);
+  const [ps,ss,gs,sts]=await Promise.all([fb.getDocs(fb.collection(db,'players')),fb.getDocs(fb.collection(db,'schools')),fb.getDocs(fb.collection(db,'goals')),fb.getDocs(fb.collection(db,'stats')).catch(()=>({docs:[]}))]);
   P=ps.docs.map(d=>({id:d.id,school:d.data().school,tot:d.data().tot||0,upd:d.data().updated?.toDate?.()||null}));
   SC=ss.docs.map(d=>({key:d.id,name:d.data().name,total:d.data().total||0}));
+  ST=sts.docs.map(d=>({id:d.id,...d.data()}));
   G=gs.docs.map(d=>({id:d.id,at:d.data().at?.toDate?.()||null,tot:d.data().tot,school:d.data().school}));
   render();$('upd').textContent='Обновлено '+new Date().toLocaleTimeString('ru-RU',tz);
  }catch(e){console.warn(e);$('upd').textContent='';
@@ -323,7 +331,7 @@ function renderKpis(){
  const aT=d(0).a,aY=d(1).a;const sum=P.reduce((a,p)=>a+p.tot,0);
  const h1=P.filter(p=>p.upd&&Date.now()-p.upd<36e5).length;
  const K=[
-  ['Игроков всего',P.length,badge(pct(n7,n14)),(n7>=n14?'Приток растёт ':'Приток падает ')+(n7>=n14?UP:DN),`Новых за 7 дней: ${n7}`],
+  ['Игроков всего',P.length,badge(pct(n7,n14)),(n7===n14?'Без изменений':(n7>n14?'Приток растёт '+UP:'Приток падает '+DN)),`Новых за 7 дней: ${n7}`],
   ['Играли сегодня',aT,badge(pct(aT,aY)),`Вчера: ${aY}`,`Прямо сейчас (за час): ${h1}`],
   ['Заработано всеми',fmt(sum),'',`Школ в рейтинге: ${SC.length}`,`В среднем ${fmt(P.length?sum/P.length:0)} на игрока`],
   ['Набрали 2 млн',G.length,'',`Розыгрыш`,`Список во вкладке «Розыгрыш»`]];
@@ -364,6 +372,12 @@ function bars(id,rows,f){const max=Math.max(1,...rows.map(r=>r[1]));
 
 function render(){
  const now=Date.now();renderKpis();renderGoals();
+ const views=ST.reduce((a,s)=>a+(s.ads||0),0),watchers=ST.filter(s=>s.ads>0).length,base=ST.length;
+ $('adk').innerHTML=`<div><span>Просмотров</span><b>${views}</b></div><div><span>Игроков смотрели</span><b>${watchers}</b></div><div><span>Доля игроков</span><b>${base?Math.round(watchers/base*100):0}%</b></div>`;
+ bars('adb',[['0 раз',ST.filter(s=>!s.ads).length],['1 раз',ST.filter(s=>s.ads===1).length],['2–5 раз',ST.filter(s=>s.ads>=2&&s.ads<=5).length],['6+ раз',ST.filter(s=>s.ads>5).length]],String);
+ const reach=k=>ST.filter(s=>(s.onb||0)>=k).length;
+ bars('onb',[['Открыли игру',base],['Начали тапать',reach(1)],['Дошли до ножа',reach(2)],['Дошли до школы',reach(3)],['Прошли до конца',reach(9)]],String);
+ if(!base){$('adb').innerHTML='<p class="empty">Пока нет данных: их пишет игра версии 6.3.</p>';$('onb').innerHTML='<p class="empty">Пока нет данных: их пишет игра версии 6.3.</p>'}
  bars('chs',[...SC].sort((a,b)=>b.total-a.total).slice(0,10).map(s=>[s.name,s.total]),fmt);
  const BK=[['до 1 тыс',0,1e3],['1–10 тыс',1e3,1e4],['10–100 тыс',1e4,1e5],['100 тыс–1 млн',1e5,1e6],['1–10 млн',1e6,1e7],['10 млн +',1e7,Infinity]];
  bars('chb',BK.map(([l,a,b])=>[l,P.filter(p=>p.tot>=a&&p.tot<b).length]),String);
